@@ -24,20 +24,6 @@ func (r *recorder) Emit(ev Event) {
 	r.events = append(r.events, ev)
 }
 
-// kinds returns the sequence of kinds, which is what most of these tests are
-// actually about.
-func (r *recorder) kinds() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	parts := make([]string, 0, len(r.events))
-	for _, ev := range r.events {
-		parts = append(parts, string(ev.Kind))
-	}
-
-	return strings.Join(parts, ",")
-}
-
 func TestRunnerEmitsEvents(t *testing.T) {
 	t.Run("a repository and each of its tasks are bracketed", func(t *testing.T) {
 		repo := &fakeRepo{coverage: 96.4}
