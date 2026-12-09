@@ -40,7 +40,9 @@ type Repo interface {
 	ExecCommand(ctx context.Context, name string, args ...string) ([]byte, error)
 
 	// Pull, Push, CommitAll and GetChangedFiles are the git operations a run
-	// needs to do its work and record it.
+	// needs to do its work and record it. Pull leaves the branch as the
+	// remote has it, giving up local commits where the two have diverged.
+	// Push wraps [ErrRemoteMoved] where the remote refuses it for having moved.
 	Pull(ctx context.Context) error
 	Push(ctx context.Context) error
 	CommitAll(msg string) error

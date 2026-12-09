@@ -30,7 +30,12 @@ caller's sequence describes, in steps it reports as it goes:
 4. **Tasks.** Each task that changes something is tested and committed on its
    own. A task that changed only files `Runner.Inert` names is committed
    without testing. A task that changed nothing leaves no commit.
-5. **Push,** once, if anything was committed.
+5. **Push,** once, if anything was committed. Where the remote refuses it
+   because its branch moved during the run, as when a pull request is merged
+   meanwhile, the `Repo`'s `Push` wraps `ErrRemoteMoved` and the repository
+   starts again from step 1: preparing discards what the run committed and
+   pulls the branch as the remote has it. Three runs in all, then the refusal
+   is the result. The stream still has one `repo_start` and one `repo_done`.
 
 A failure is an outcome, not an error: it comes back in the `Result` and in
 the run's `repo_done`, so one repository failing does not stop a run over

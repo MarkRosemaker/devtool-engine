@@ -150,18 +150,38 @@ func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, 
 // Failures are returned inside the [Result] rather than as an error: one
 // repository failing is an outcome to report, not something that should stop a
 // run covering many.
+//
+// A push the remote refuses because its branch moved, with [ErrRemoteMoved],
+// such as a pull request merged while the run worked, starts the repository
+// again: preparing discards what the run committed and pulls the branch as
+// the remote has it. At most [maxAttempts] times in all.
 func (r *Runner) Update(
 	ctx context.Context, repo Repo, spec Spec, seq Sequence, events Emitter,
 ) Result {
-	res := Result{
-		Owner:        repo.Owner(),
-		Name:         repo.Name(),
-		PrevCoverage: spec.Coverage,
-	}
-
 	Emit(events, Event{Kind: RepoStart, Repo: repo.String()})
 
-	if err := r.update(ctx, repo, spec, seq, events, &res); err != nil {
+	var (
+		res Result
+		err error
+	)
+
+	for attempt := 1; ; attempt++ {
+		res = Result{
+			Owner:        repo.Owner(),
+			Name:         repo.Name(),
+			PrevCoverage: spec.Coverage,
+		}
+
+		err = r.update(ctx, repo, spec, seq, events, &res)
+		if !errors.Is(err, ErrRemoteMoved) || attempt == maxAttempts {
+			break
+		}
+
+		slog.InfoContext(ctx, "the remote's branch moved during the run, starting again from it",
+			"repo", repo.String(), "attempt", attempt+1)
+	}
+
+	if err != nil {
 		res.Err = err
 
 		slog.ErrorContext(ctx, "maintaining repository failed",
@@ -187,6 +207,15 @@ func (r *Runner) Update(
 
 	return res
 }
+
+// ErrRemoteMoved marks a push the remote refused because its branch has
+// commits the run's has not. A [Repo]'s Push wraps it, as only the Repo knows
+// how its host says so.
+var ErrRemoteMoved = errors.New("the remote's branch moved during the run")
+
+// maxAttempts is how often [Runner.Update] runs a repository whose remote
+// keeps moving: a merge or two during a run is ordinary, more is not.
+const maxAttempts = 3
 
 // ErrCoverageFell and ErrPublicCoverage mark a run whose coverage misses
 // [Spec.CoverageFloor] or [Spec.PublicCoverage]. Its work is done and pushed;
