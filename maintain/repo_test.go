@@ -38,6 +38,9 @@ type fakeRepo struct {
 	// fail makes the call of that name fail with its error, after recording it.
 	fail map[string]error
 
+	// pushErrs are what the pushes return, one each, in order; then none.
+	pushErrs []error
+
 	// notGo says the repository has no Go module yet.
 	notGo bool
 
@@ -74,7 +77,21 @@ func (r *fakeRepo) ExecCommand(_ context.Context, name string, _ ...string) ([]b
 }
 
 func (r *fakeRepo) Pull(context.Context) error { return r.call("pull") }
-func (r *fakeRepo) Push(context.Context) error { return r.call("push") }
+func (r *fakeRepo) Push(context.Context) error {
+	if err := r.call("push"); err != nil {
+		return err
+	}
+
+	if len(r.pushErrs) == 0 {
+		return nil
+	}
+
+	err := r.pushErrs[0]
+	r.pushErrs = r.pushErrs[1:]
+
+	return err
+}
+
 func (r *fakeRepo) CommitAll(string) error {
 	if err := r.call("commit"); err != nil {
 		return err
