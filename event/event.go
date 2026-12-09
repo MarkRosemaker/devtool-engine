@@ -30,6 +30,7 @@ import (
 // Kind says what happened.
 type Kind string
 
+// The kinds of event.
 const (
 	// RunStart and RunDone bracket a whole run. Whatever maintains one
 	// repository emits neither: only the caller knows where a run begins.
@@ -192,6 +193,7 @@ type Emitter interface {
 // EmitterFunc adapts a function to an [Emitter].
 type EmitterFunc func(Event)
 
+// Emit implements [Emitter] by calling f.
 func (f EmitterFunc) Emit(ev Event) { f(ev) }
 
 // writer writes events as JSON Lines.
