@@ -31,7 +31,7 @@ func fakeGo(args []string) int {
 		f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
 			_, _ = fmt.Fprintf(f, "%s\tGONOPROXY=%s\n", strings.Join(args, " "), os.Getenv("GONOPROXY"))
-			f.Close() //nolint:errcheck
+			f.Close()
 		}
 	}
 

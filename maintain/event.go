@@ -13,14 +13,22 @@ import (
 //
 // Deprecated: use the event package.
 type (
-	EventKind   = event.Kind
-	Event       = event.Event
-	Emitter     = event.Emitter
+	// EventKind is [event.Kind].
+	EventKind = event.Kind
+	// Event is [event.Event].
+	Event = event.Event
+	// Emitter is [event.Emitter].
+	Emitter = event.Emitter
+	// EmitterFunc is [event.EmitterFunc].
 	EmitterFunc = event.EmitterFunc
-	Result      = event.Result
-	Board       = event.Board
+	// Result is [event.Result].
+	Result = event.Result
+	// Board is [event.Board].
+	Board = event.Board
 )
 
+// The kinds of event, under the names this package used to give them.
+//
 // Deprecated: use the event package.
 const (
 	RunStart  = event.RunStart
@@ -34,6 +42,9 @@ const (
 	RunProgress = event.RunProgress
 )
 
+// The event package's error and functions, under the names this package
+// used to give them.
+//
 // Deprecated: use the event package.
 var (
 	ErrRemote   = event.ErrRemote

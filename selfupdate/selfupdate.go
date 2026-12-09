@@ -96,7 +96,7 @@ func (o Outcome) String() string {
 	case o.Updated:
 		return fmt.Sprintf("updated %s to %s", o.Current, o.Latest)
 	default:
-		return fmt.Sprintf("not updated: %s", o.Reason)
+		return "not updated: " + o.Reason
 	}
 }
 
