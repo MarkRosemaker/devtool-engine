@@ -26,7 +26,10 @@ caller's sequence describes, in steps it reports as it goes:
    pushed, and the run carries on: the same run lays down the rest of the
    scaffolding, so development can begin straight away.
 3. **Test.** The suite runs once before anything changes, so a failure that
-   was already there is not blamed on the first task.
+   was already there is not blamed on the first task. The suite is the
+   repository's Go tests, unless its `Spec` sets `Test`: a repository that is
+   not Go code, such as a Hugo module, brings its own, and its figure is
+   recorded as the coverage.
 4. **Tasks.** Each task that changes something is tested and committed on its
    own. A task that changed only files `Runner.Inert` names is committed
    without testing. A task that changed nothing leaves no commit.
