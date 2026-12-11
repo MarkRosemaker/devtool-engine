@@ -47,6 +47,12 @@ type Spec struct {
 	// Its tests then have to be serialised along with everything else that
 	// lints, or two linters end up running at once.
 	LintInTests bool
+
+	// Test, where set, tests the repository in place of its Go tests and
+	// returns the coverage figure to record. A repository that is not Go
+	// code, such as a Hugo module, supplies its own: a build of its example
+	// site, say. It runs wherever the Go tests would.
+	Test func(ctx context.Context) (float64, error)
 }
 
 // Task is one named unit of work on a repository.
@@ -132,7 +138,8 @@ func (r *Runner) Serialise(run func(context.Context) error) func(context.Context
 	}
 }
 
-// TestCover measures the repository's test coverage.
+// TestCover measures the repository's test coverage, with [Spec.Test] where
+// the spec has one and the repository's Go tests otherwise.
 //
 // Repositories whose tests invoke the linter are serialised along with the
 // linting tasks, since running their tests means running the linter.
@@ -140,6 +147,10 @@ func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, 
 	if spec.LintInTests {
 		r.lint.Lock()
 		defer r.lint.Unlock()
+	}
+
+	if spec.Test != nil {
+		return spec.Test(ctx)
 	}
 
 	return repo.GoTestCover(ctx)
