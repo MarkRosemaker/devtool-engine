@@ -121,6 +121,11 @@ type Event struct {
 	// from until the first repository has already finished.
 	Repos []string `json:"repos,omitempty"`
 
+	// Goal is how many repositories the portfolio should hold by now, for a
+	// reporter to set beside how many Repos it holds. Set on RunStart, and
+	// only by a run over the whole portfolio.
+	Goal int `json:"goal,omitempty"`
+
 	// Task is the step's short label, set on TaskStart and TaskDone.
 	Task string `json:"task,omitempty"`
 
