@@ -436,3 +436,17 @@ func TestReadFailsOnALineItCannotHold(t *testing.T) {
 		t.Errorf("got %+v, want only the event before the lost line", got)
 	}
 }
+
+// The goal travels on RunStart, beside the repositories it is set against.
+func TestGoalIsRead(t *testing.T) {
+	var events []Event
+
+	if err := Read(strings.NewReader(`{"kind":"run_start","repos":["a/b","c/d"],"goal":25}`+"\n"),
+		func(ev Event) { events = append(events, ev) }); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 1 || events[0].Goal != 25 || len(events[0].Repos) != 2 {
+		t.Errorf("read %+v", events)
+	}
+}
