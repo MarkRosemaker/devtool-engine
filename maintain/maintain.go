@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/MarkRosemaker/devtool-engine/event"
@@ -74,6 +76,14 @@ type Task struct {
 	// which of them happened, and those names are what the run reports as
 	// committed. Nil, or an empty answer, reports the task's own label.
 	Describe func(files []string) []string
+
+	// Repair marks a task that can make a failing repository pass again, such
+	// as one rewriting what a new toolchain dropped. Where the test going in
+	// fails, the repairs run first, and their changes are committed if the
+	// test then passes and discarded if it does not. A repair must find
+	// nothing to do on what it has already repaired: it runs again in its
+	// place in the sequence, like any other task.
+	Repair bool
 }
 
 // label returns the name to show for the task in a progress table.
@@ -349,9 +359,15 @@ func (r *Runner) update(
 	// pre-existing failure is not reported against the first task that runs.
 	st.start("test")
 
+	var fixed repaired
+
 	coverage, err := r.TestCover(ctx, repo, spec)
 	if err != nil {
-		return st.failed("test", fmt.Errorf("testing before any changes: %w", err))
+		if fixed, coverage, err = r.repair(ctx, repo, spec, tasks, st, err); err != nil {
+			return st.failed("test", err)
+		}
+
+		res.Commits = append(res.Commits, fixed.names...)
 	}
 
 	st.done("test")
@@ -362,6 +378,14 @@ func (r *Runner) update(
 	// it touched only files the tests cannot see. So the latest measurement is
 	// the figure, and the run never tests again just to take it.
 	for _, task := range tasks {
+		// A repair committed on the way in is told at its own step.
+		if slices.Contains(fixed.names, task.label()) {
+			st.start(task.label())
+			st.committed(task.label(), fixed.files, nil)
+
+			continue
+		}
+
 		committed, err := r.apply(ctx, repo, spec, task, st, &coverage)
 		if err != nil {
 			return err
@@ -438,6 +462,86 @@ func (r *Runner) prepare(ctx context.Context, repo Repo, spec Spec) error {
 	}
 
 	return nil
+}
+
+// repaired is what the repairs committed on a repository whose test going in
+// failed: the labels of those that changed something, and the commit's files.
+type repaired struct {
+	names []string
+	files []string
+}
+
+// repair runs the repairs among tasks on a repository whose test going in
+// failed, and tests again. Where the test then passes it commits their
+// changes, as one commit, and returns the coverage measured. Where it does
+// not, it discards them and returns the failure, with what the repairs left
+// failing.
+func (r *Runner) repair(
+	ctx context.Context, repo Repo, spec Spec, tasks []Task, st *steps, failure error,
+) (repaired, float64, error) {
+	failure = fmt.Errorf("testing before any changes: %w", failure)
+
+	var (
+		fixed repaired
+		files []string
+	)
+
+	for _, task := range tasks {
+		if !task.Repair {
+			continue
+		}
+
+		st.within("test → " + task.label())
+
+		if err := task.Run(ctx); err != nil {
+			return repaired{}, 0, unrepaired(repo, failure, fmt.Errorf("%s: %w", task.Name, err))
+		}
+
+		changed, err := repo.GetChangedFiles()
+		if err != nil {
+			return repaired{}, 0, unrepaired(repo, failure, fmt.Errorf("%s: getting changed files: %w", task.Name, err))
+		}
+
+		// Files are compared, not counted: a repair can change only what an
+		// earlier one changed, and is then not told apart from it.
+		if !slices.Equal(changed, files) {
+			fixed.names = append(fixed.names, task.label())
+			files = changed
+		}
+	}
+
+	if len(fixed.names) == 0 {
+		return repaired{}, 0, failure
+	}
+
+	names := strings.Join(fixed.names, ", ")
+
+	st.within(names + " → test")
+
+	coverage, err := r.TestCover(ctx, repo, spec)
+	if err != nil {
+		return repaired{}, 0, unrepaired(repo, failure, fmt.Errorf("after %s, still failing: %w", names, err))
+	}
+
+	if err := repo.CommitAll(names); err != nil {
+		return repaired{}, 0, fmt.Errorf("%s: committing: %w", names, err)
+	}
+
+	slog.InfoContext(ctx, "repaired", "repo", repo.String(), "tasks", fixed.names, "files", len(files))
+
+	fixed.files = collapseVendor(files)
+
+	return fixed, coverage, nil
+}
+
+// unrepaired discards what the repairs changed and reports the failure going
+// in, which stands, with why they did not cure it.
+func unrepaired(repo Repo, failure, why error) error {
+	if err := discardLocalChanges(repo); err != nil {
+		return errors.Join(failure, why, err)
+	}
+
+	return fmt.Errorf("%w\n\n%w", failure, why)
 }
 
 // apply runs one task and commits what it changed, reporting what the commit
