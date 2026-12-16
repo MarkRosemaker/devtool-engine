@@ -134,7 +134,14 @@ type Runner struct {
 	// is memory-hungry and does its own parallelism, so a second concurrent
 	// invocation slows both down rather than finishing sooner.
 	lint sync.Mutex
+
+	// tests holds a slot for each repository whose tests run, made on first use.
+	tests     chan struct{}
+	testsOnce sync.Once
 }
+
+// maxTests is how many repositories' tests run at once: more slowed each past what its timed tests allow.
+const maxTests = 2
 
 // Serialise wraps run so that it holds the lint lock while it executes.
 //
@@ -151,12 +158,23 @@ func (r *Runner) Serialise(run func(context.Context) error) func(context.Context
 // TestCover measures the repository's test coverage, with [Spec.Test] where
 // the spec has one and the repository's Go tests otherwise.
 //
-// Repositories whose tests invoke the linter are serialised along with the
-// linting tasks, since running their tests means running the linter.
+// At most [maxTests] repositories' tests run at once; the rest wait their
+// turn, or for ctx to end. Repositories whose tests invoke the linter are
+// serialised along with the linting tasks, since running their tests means
+// running the linter.
 func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, error) {
 	if spec.LintInTests {
 		r.lint.Lock()
 		defer r.lint.Unlock()
+	}
+
+	r.testsOnce.Do(func() { r.tests = make(chan struct{}, maxTests) })
+
+	select {
+	case r.tests <- struct{}{}:
+		defer func() { <-r.tests }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
 	}
 
 	if spec.Test != nil {
