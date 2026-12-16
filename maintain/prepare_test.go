@@ -142,6 +142,79 @@ func TestLintingIsSerialised(t *testing.T) {
 	}
 }
 
+// Repositories' tests run two at once, however many repositories reach them together.
+func TestTestsRunTwoAtOnce(t *testing.T) {
+	r := &Runner{}
+
+	var running, most atomic.Int32
+
+	repo := &lintingRepo{lint: func(context.Context) error {
+		n := running.Add(1)
+		defer running.Add(-1)
+
+		for {
+			m := most.Load()
+			if n <= m || most.CompareAndSwap(m, n) {
+				break
+			}
+		}
+
+		time.Sleep(20 * time.Millisecond)
+
+		return nil
+	}}
+
+	var wg sync.WaitGroup
+
+	for range 6 {
+		wg.Go(func() { _, _ = r.TestCover(t.Context(), repo, Spec{}) })
+	}
+
+	wg.Wait()
+
+	if m := most.Load(); m != 2 {
+		t.Errorf("%d ran at once, want 2", m)
+	}
+}
+
+// Tests waiting their turn stop waiting when their run ends, and never run.
+func TestTestsWaitingTheirTurnEndWithTheRun(t *testing.T) {
+	r := &Runner{}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	busy := &lintingRepo{lint: func(context.Context) error {
+		started <- struct{}{}
+
+		<-release
+
+		return nil
+	}}
+
+	var wg sync.WaitGroup
+
+	for range maxTests {
+		wg.Go(func() { _, _ = r.TestCover(t.Context(), busy, Spec{}) })
+		<-started
+	}
+
+	ran := false
+	waiting := &lintingRepo{lint: func(context.Context) error {
+		ran = true
+
+		return nil
+	}}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := r.TestCover(ctx, waiting, Spec{}); !errors.Is(err, context.Canceled) || ran {
+		t.Errorf("TestCover = %v, ran: %v; want context.Canceled, never run", err, ran)
+	}
+
+	close(release)
+	wg.Wait()
+}
+
 // lintingRepo is a repository whose tests run the linter.
 type lintingRepo struct {
 	fakeRepo
