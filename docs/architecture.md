@@ -61,6 +61,12 @@ that was pushed. Two optional checks act on it after a successful run:
 below, and `Spec.PublicCoverage` fails every run of a public repository below
 it. Either failure is the report; the work is already pushed.
 
+A task sees the figure as the run measures it: `MeasuredCoverage(ctx)` is
+the coverage of the code as the task finds it, from the test before any
+changes and each test after a task. A task that reports coverage, such as one
+writing a badge, then shows this run's figure rather than the one recorded
+before it. A task run before the first measurement, by a repair, sees none.
+
 Everything that runs golangci-lint, including the tests of a repository whose
 tests lint (`Spec.LintInTests`), holds one lock on the `Runner`, so two
 linters never run at once.
