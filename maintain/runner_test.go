@@ -178,6 +178,60 @@ func TestRunnerTestsOnceWhenNothingChanges(t *testing.T) {
 	})
 }
 
+// TestRunnerSpecTest: a repository that is not Go code has no Go tests to
+// run, so its spec brings its own. The runner calls that wherever it would
+// have run the Go tests, and records its figure as the coverage.
+func TestRunnerSpecTest(t *testing.T) {
+	t.Run("it stands in for the Go tests", func(t *testing.T) {
+		repo := &fakeRepo{coverage: 12}
+
+		var runs int
+
+		spec := Spec{Test: func(context.Context) (float64, error) {
+			runs++
+
+			return 100, nil
+		}}
+
+		res := (&Runner{}).Update(t.Context(), repo, spec,
+			func(*Runner, Repo, Spec) []Task {
+				return []Task{{Name: "deps", Run: func(context.Context) error {
+					repo.dirty = true
+
+					return nil
+				}}}
+			}, nil)
+		if res.Err != nil {
+			t.Fatal(res.Err)
+		}
+
+		if runs != 2 {
+			t.Errorf("Spec.Test ran %d times, want 2 (on the way in, and before the commit)", runs)
+		}
+
+		// The fake records "test" only when its Go tests run.
+		if strings.Contains(strings.Join(repo.calls, ","), "test") {
+			t.Errorf("the Go tests ran as well: %v", repo.calls)
+		}
+
+		if res.Coverage != 100 {
+			t.Errorf("Coverage = %v, want 100, the figure Spec.Test returned", res.Coverage)
+		}
+	})
+
+	t.Run("its failure on the way in stops the run", func(t *testing.T) {
+		broken := errors.New("example site does not build")
+
+		spec := Spec{Test: func(context.Context) (float64, error) { return 0, broken }}
+
+		res := (&Runner{}).Update(t.Context(), &fakeRepo{}, spec,
+			noopTasks("readme"), nil)
+		if !errors.Is(res.Err, broken) {
+			t.Errorf("Err = %v, want %v", res.Err, broken)
+		}
+	})
+}
+
 // noopTasks is a sequence of tasks that succeed without touching anything,
 // so the runner should find the worktree clean after every one.
 func noopTasks(names ...string) Sequence {
