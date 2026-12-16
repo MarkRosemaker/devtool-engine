@@ -71,6 +71,12 @@ Everything that runs golangci-lint, including the tests of a repository whose
 tests lint (`Spec.LintInTests`), holds one lock on the `Runner`, so two
 linters never run at once.
 
+At most two repositories' tests run at once (`maxTests`); the rest wait their
+turn. A run maintains repositories in parallel, and every suite at once slowed
+each so far that tests with a time limit failed. Two at a time finished four
+apps' suites about as soon as all four at once, since a suite waits on timers
+and servers as much as it computes.
+
 ## Self-update
 
 `selfupdate` asks the toolchain for the module's latest version and, where it
