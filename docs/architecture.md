@@ -30,6 +30,17 @@ caller's sequence describes, in steps it reports as it goes:
    repository's Go tests, unless its `Spec` sets `Test`: a repository that is
    not Go code, such as a Hugo module, brings its own, and its figure is
    recorded as the coverage.
+
+   Where it fails, the sequence's repairs (`Task.Repair`) run first: tasks
+   that can cure a repository a new toolchain broke, such as one rewriting a
+   template Hugo dropped. The suite runs again, and their changes are
+   committed together if it passes. If it does not, they are discarded and
+   the failure stands, with what the repairs left failing. A run never gets
+   past a failing test going in, and a repair is no exception: it is kept
+   only where it is the cure. On a repository that passes, a repair runs in
+   its place in the sequence like any task, so a repair that breaks one is
+   blamed as any task would be. One that has already run is not run again;
+   its step reports its commit.
 4. **Tasks.** Each task that changes something is tested and committed on its
    own. A task that changed only files `Runner.Inert` names is committed
    without testing. A task that changed nothing leaves no commit.
