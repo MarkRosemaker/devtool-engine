@@ -372,6 +372,8 @@ func (r *Runner) update(
 
 	st.done("test")
 
+	ctx = withMeasuredCoverage(ctx, &coverage)
+
 	// The coverage figure follows the code: every task that changes something
 	// tests are sensitive to runs the suite before it commits, and the last of
 	// those ran on exactly the code that is pushed — anything committed after
