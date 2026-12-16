@@ -188,6 +188,32 @@ func TestUpdateLeavesTheLatestAlone(t *testing.T) {
 	}
 }
 
+// A build newer than the latest published one, such as a clean commit not yet
+// merged, installs nothing: the latest would put an older build in its place.
+func TestUpdateNeverInstallsAnOlderBuild(t *testing.T) {
+	for _, v := range []struct{ current, latest string }{
+		{"v1.1.0", "v1.0.0"},
+		{"v0.0.0-20261216214101-b4fd330164ad", "v0.0.0-20261216213707-141a9edebae9"},
+	} {
+		t.Run(v.current, func(t *testing.T) {
+			tc := fakeToolchain(t, v.latest)
+
+			out, err := (&Updater{Module: "example.com/x/tool", Current: v.current}).Update(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if out.Updated || out.Latest != v.latest || !strings.Contains(out.Reason, "newer") {
+				t.Errorf("Outcome = %+v, want nothing installed and the reason why", out)
+			}
+
+			if got := tc.installs(t); len(got) != 0 {
+				t.Errorf("installed %q over a newer build", got)
+			}
+		})
+	}
+}
+
 // An older copy earlier on PATH than the one installed is named, since it is
 // the one that will run; one later on PATH, or the installed copy itself, is
 // not.

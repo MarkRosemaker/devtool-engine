@@ -80,7 +80,7 @@ and servers as much as it computes.
 ## Self-update
 
 `selfupdate` asks the toolchain for the module's latest version and, where it
-differs from the running build, runs `go install module@version`: the command
+is newer than the running build, runs `go install module@version`: the command
 that installed the binary in the first place. The version installed is the one
 compared against, pinned, never a later `@latest`. A new build takes effect
 at the next invocation.
@@ -104,6 +104,9 @@ What it rests on:
   `GONOPROXY` or `GONOSUMDB` overrides it.
 - **A local build is left alone,** in either shape the toolchain stamps:
   `(devel)` with no version information, or a commit with `+dirty`.
+- **It never goes backwards.** A build newer than the latest published one,
+  such as a clean commit not yet merged, is left alone too: installing the
+  latest would replace it with an older build.
 - **A shadowing copy is named.** `go install` writes to `GOBIN`, or
   `GOPATH/bin`, which need not be what `PATH` finds first; an older copy ahead
   of it is reported, since it is the one that will run.
