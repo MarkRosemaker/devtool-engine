@@ -3,10 +3,10 @@
 //
 // The usual mechanism downloads a built asset from a GitHub release and swaps
 // it over the running executable. This does neither. It asks the Go toolchain
-// what the module's latest version is and, if that is not the version this
-// binary was built from, runs "go install module@version" — which is how the
-// binary was installed in the first place, so there is one way a build gets
-// onto a machine rather than two.
+// what the module's latest version is and, if that is newer than the version
+// this binary was built from, runs "go install module@version" — which is how
+// the binary was installed in the first place, so there is one way a build
+// gets onto a machine rather than two.
 //
 // What that buys, beyond not having to cut a release to ship a fix: it works
 // from the first commit of a repository that has never been tagged, because
@@ -149,8 +149,15 @@ func (u *Updater) Update(ctx context.Context) (Outcome, error) {
 
 	out.Latest = latest
 
-	if latest == u.Current {
+	// Ordered rather than merely different: a clean build of a commit not yet
+	// published is newer than the latest, and installing that would go backwards.
+	switch semver.Compare(latest, u.Current) {
+	case 0:
 		out.Reason = "already on the latest version"
+
+		return out, nil
+	case -1:
+		out.Reason = "this build is newer than the latest published version"
 
 		return out, nil
 	}
