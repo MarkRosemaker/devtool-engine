@@ -126,6 +126,11 @@ type Event struct {
 	// only by a run over the whole portfolio.
 	Goal int `json:"goal,omitempty"`
 
+	// Expected is how long each repository's steps took the last time a run
+	// got through it, by "owner/name", for a reporter to estimate progress
+	// by. Set on RunStart, for the repositories a run has recorded.
+	Expected map[string][]StepTime `json:"expected,omitempty"`
+
 	// Task is the step's short label, set on TaskStart and TaskDone.
 	Task string `json:"task,omitempty"`
 
@@ -174,6 +179,13 @@ type Event struct {
 	// IssueFiled and IssueClosed.
 	Issue string `json:"issue,omitempty"`
 	Title string `json:"title,omitempty"`
+}
+
+// StepTime is how long a step of a repository's sequence took, a step that
+// runs inside it included.
+type StepTime struct {
+	Task    string  `json:"task"`
+	Seconds float64 `json:"seconds"`
 }
 
 // ModuleChange is one requirement a commit moved.

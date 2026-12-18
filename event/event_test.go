@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +448,20 @@ func TestGoalIsRead(t *testing.T) {
 	}
 
 	if len(events) != 1 || events[0].Goal != 25 || len(events[0].Repos) != 2 {
+		t.Errorf("read %+v", events)
+	}
+}
+
+func TestExpectedIsRead(t *testing.T) {
+	var events []Event
+
+	if err := Read(strings.NewReader(`{"kind":"run_start","repos":["a/b"],"expected":{"a/b":[{"task":"prepare","seconds":2.5},{"task":"test","seconds":40}]}}`+"\n"),
+		func(ev Event) { events = append(events, ev) }); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []StepTime{{Task: "prepare", Seconds: 2.5}, {Task: "test", Seconds: 40}}
+	if len(events) != 1 || !slices.Equal(events[0].Expected["a/b"], want) {
 		t.Errorf("read %+v", events)
 	}
 }
