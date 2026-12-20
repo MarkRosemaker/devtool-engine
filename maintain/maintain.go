@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MarkRosemaker/devtool-engine/event"
 )
@@ -138,6 +139,9 @@ type Runner struct {
 	// tests holds a slot for each repository whose tests run, made on first use.
 	tests     chan struct{}
 	testsOnce sync.Once
+
+	// sleep waits between attempts; nil is [wait]. A test sets it to not wait.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // maxTests is how many repositories' tests run at once: more slowed each past what its timed tests allow.
@@ -193,7 +197,10 @@ func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, 
 // A push the remote refuses because its branch moved, with [ErrRemoteMoved],
 // such as a pull request merged while the run worked, starts the repository
 // again: preparing discards what the run committed and pulls the branch as
-// the remote has it. At most [maxAttempts] times in all.
+// the remote has it. So does a failure that may pass on its own, such as the
+// network dropping, after a wait: the repository still holds its place in the
+// run, so nothing that depends on it has gone ahead. At most [maxAttempts]
+// times in all.
 func (r *Runner) Update(
 	ctx context.Context, repo Repo, spec Spec, seq Sequence, events Emitter,
 ) Result {
@@ -212,12 +219,28 @@ func (r *Runner) Update(
 		}
 
 		err = r.update(ctx, repo, spec, seq, events, &res)
-		if !errors.Is(err, ErrRemoteMoved) || attempt == maxAttempts {
+
+		if attempt == maxAttempts {
 			break
 		}
 
-		slog.InfoContext(ctx, "the remote's branch moved during the run, starting again from it",
-			"repo", repo.String(), "attempt", attempt+1)
+		if errors.Is(err, ErrRemoteMoved) {
+			slog.InfoContext(ctx, "the remote's branch moved during the run, starting again from it",
+				"repo", repo.String(), "attempt", attempt+1)
+
+			continue
+		}
+
+		if !transient(err) {
+			break
+		}
+
+		slog.WarnContext(ctx, "a failure that may pass, starting the repository again",
+			"repo", repo.String(), "attempt", attempt+1, "error", err)
+
+		if r.pause(ctx, time.Duration(attempt)*transientWait) != nil {
+			break
+		}
 	}
 
 	if err != nil {
@@ -253,7 +276,8 @@ func (r *Runner) Update(
 var ErrRemoteMoved = errors.New("the remote's branch moved during the run")
 
 // maxAttempts is how often [Runner.Update] runs a repository whose remote
-// keeps moving: a merge or two during a run is ordinary, more is not.
+// keeps moving, or that keeps failing in a way that may pass: a merge or a
+// blip or two during a run is ordinary, more is not.
 const maxAttempts = 3
 
 // ErrCoverageFell and ErrPublicCoverage mark a run whose coverage misses
@@ -650,4 +674,13 @@ func (r *Runner) relevant(spec Spec, files []string) bool {
 	}
 
 	return false
+}
+
+// pause waits d before a repository runs again, or until ctx is done.
+func (r *Runner) pause(ctx context.Context, d time.Duration) error {
+	if r.sleep != nil {
+		return r.sleep(ctx, d)
+	}
+
+	return wait(ctx, d)
 }

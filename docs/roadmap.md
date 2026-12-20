@@ -23,12 +23,6 @@ What the split does leave open is the timestamp: `event.Emit` fills one in and
 `slog` fills in its own. If the two ever meet again, the event's own time is
 the one the table orders by.
 
-## Retry transient failures
-
-A network blip currently fails a repository for the whole run. The dependency
-graph makes this awkward — a retried repository's dependents are already
-unblocked — so it needs thought rather than a loop.
-
 ## Board is write-only after the run
 
 A run returns `board.Results()` and the board is discarded. If the coverage
