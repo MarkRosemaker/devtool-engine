@@ -55,6 +55,13 @@ A failure is an outcome, not an error: it comes back in the `Result` and in
 the run's `repo_done`, so one repository failing does not stop a run over
 many. Every step names itself in the error it fails with.
 
+A failure that may pass on its own (`transient.go`), such as the network
+dropping, a host answering 5xx or git cut off halfway, starts the repository
+again from step 1 after a wait of 30 seconds, then a minute, within the same
+three runs. A failing test is never one, whatever its output says. The
+repository still holds its place in the run while it waits, so nothing that
+depends on it has gone ahead.
+
 The coverage figure is the last one measured, which ran on exactly the code
 that was pushed. Two optional checks act on it after a successful run:
 `Spec.CoverageFloor` fails a run that takes coverage from at or above it to
