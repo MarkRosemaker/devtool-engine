@@ -83,6 +83,15 @@ func TestVersionOfThisTest(t *testing.T) {
 }
 
 func TestEnvGoesDirectOnlyWhenAsked(t *testing.T) {
+	// env passes on the bypass a machine sets, so the test starts from none: t.Setenv restores it afterwards
+	for _, key := range []string{"GONOPROXY", "GONOSUMDB", "GOPRIVATE"} {
+		t.Setenv(key, "")
+
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	if got := strings.Join((&Updater{}).env(), " "); strings.Contains(got, "GONOPROXY=") {
 		t.Error("bypassed the proxy without being asked")
 	}

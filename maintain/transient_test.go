@@ -95,10 +95,13 @@ func TestABlipThatLastsFails(t *testing.T) {
 // reports the failure rather than running the repository again.
 func TestAStoppedRunDoesNotStartAgain(t *testing.T) {
 	repo := &fakeRepo{pushErrs: []error{errBlip}}
-	r, _ := waits()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	r := &Runner{sleep: func(ctx context.Context, _ time.Duration) error {
+		cancel() // stopped while it waits: stopped before, the run need not get as far as the push
+
+		return ctx.Err()
+	}}
 
 	res := r.Update(ctx, repo, Spec{}, changes(repo), nil)
 	if !errors.Is(res.Err, errBlip) {
