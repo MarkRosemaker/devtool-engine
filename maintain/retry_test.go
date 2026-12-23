@@ -35,7 +35,7 @@ func TestAMovedRemoteStartsTheRepositoryAgain(t *testing.T) {
 		t.Errorf("Pushed = %v, Commits = %v, want the one commit, pushed", res.Pushed, res.Commits)
 	}
 
-	want := "pull,test,commit,exec git,test,push,pull,test,commit,exec git,test,push"
+	want := "pull,upstream,test,commit,exec git,test,push,pull,upstream,test,commit,exec git,test,push"
 	if got := strings.Join(repo.calls, ","); got != want {
 		t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
 	}
@@ -51,7 +51,7 @@ func TestAPullTheCallerMadeIsNotRepeated(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 
-	want := "test,commit,exec git,test,push,pull,test,commit,exec git,test,push"
+	want := "upstream,test,commit,exec git,test,push,pull,upstream,test,commit,exec git,test,push"
 	if got := strings.Join(repo.calls, ","); got != want {
 		t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
 	}
