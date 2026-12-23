@@ -193,8 +193,16 @@ type Event struct {
 // StepTime is how long a step of a repository's sequence took, a step that
 // runs inside it included.
 type StepTime struct {
-	Task    string  `json:"task"`
+	Task string `json:"task"`
+
+	// Seconds is the time the step worked, and Waited the time it spent
+	// waiting its turn for what the run shares, such as the linter.
 	Seconds float64 `json:"seconds"`
+	Waited  float64 `json:"waited,omitempty"`
+
+	// Skipped marks a step that did not run, since nothing it looks at had
+	// changed.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // ModuleChange is one requirement a commit moved.
