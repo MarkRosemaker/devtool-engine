@@ -31,7 +31,7 @@ func TestARepositoryWithoutAModuleIsScaffoldedInOneRun(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 
-	want := "pull,mod init,commit,push,test,commit,exec git,test,push"
+	want := "pull,upstream,mod init,commit,push,test,commit,exec git,test,push"
 	if got := strings.Join(repo.calls, ","); got != want {
 		t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
 	}
@@ -256,5 +256,45 @@ func TestGenLintfile(t *testing.T) {
 	// A second run with nothing else to remove changes nothing.
 	if err := GenLintfile(repo, settings).Run(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestARunStartsFromTheRemote: what an earlier run committed and did not push is dropped before the test going in, so
+// a change its retest blamed is not tested again as main's; a branch on no remote yet stays where it is.
+func TestARunStartsFromTheRemote(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		repo     *fakeRepo
+		pulled   bool
+		want     string
+		wantHead int
+	}{
+		{
+			"left a commit that breaks the tests",
+			&fakeRepo{head: 2, ahead: 1, broken: []bool{false, true}, testErr: errors.New("--- FAIL: TestThing")},
+			false, "pull,upstream,exec git,checkout c1,test", 1,
+		},
+		{
+			"left it, pulled by the caller",
+			&fakeRepo{head: 2, ahead: 1, broken: []bool{false, true}, testErr: errors.New("--- FAIL: TestThing")},
+			true, "upstream,exec git,checkout c1,test", 1,
+		},
+		{"as the remote", &fakeRepo{head: 1, broken: []bool{false}}, false, "pull,upstream,test", 1},
+		{"on no remote yet", &fakeRepo{head: 1, ahead: 1, broken: []bool{false}, noUpstream: true}, false, "pull,upstream,test", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := (&Runner{}).Update(t.Context(), tc.repo, Spec{Pulled: tc.pulled}, noTasks, nil)
+			if res.Err != nil {
+				t.Fatalf("err = %v, want the test going in to pass on the remote's commit", res.Err)
+			}
+
+			if got := strings.Join(tc.repo.calls, ","); got != tc.want {
+				t.Errorf("calls =\n  %s\nwant\n  %s", got, tc.want)
+			}
+
+			if tc.repo.head != tc.wantHead {
+				t.Errorf("at c%d, want c%d", tc.repo.head, tc.wantHead)
+			}
+		})
 	}
 }

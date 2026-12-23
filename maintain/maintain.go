@@ -587,6 +587,10 @@ func (r *Runner) prepare(ctx context.Context, repo Repo, spec Spec) error {
 		}
 	}
 
+	if err := startFromRemote(ctx, repo); err != nil {
+		return fmt.Errorf("starting from the remote: %w", err)
+	}
+
 	// A repository with no Go module yet cannot be linted or tested, so give it
 	// one and carry on: the same run lays down the rest of the scaffolding.
 	if ok, err := repo.IsGoRepo(); err != nil {

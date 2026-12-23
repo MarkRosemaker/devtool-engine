@@ -3,6 +3,7 @@ package maintain
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/afero"
 )
@@ -111,4 +112,20 @@ func initGoModule(ctx context.Context, repo Repo) error {
 	}
 
 	return nil
+}
+
+// startFromRemote moves the branch to the remote's, dropping what an earlier run committed and did not push: untested where its retest failed, and made again by the run that follows.
+func startFromRemote(ctx context.Context, repo Repo) error {
+	out, err := repo.ExecCommand(ctx, "git", "rev-parse", "HEAD", "@{upstream}")
+	if err != nil {
+		// A branch the remote does not have yet, as a new repository's, has nothing to go back to.
+		return nil //nolint:nilerr // no upstream is no failure
+	}
+
+	revs := strings.Fields(string(out))
+	if len(revs) != 2 || revs[0] == revs[1] {
+		return nil
+	}
+
+	return checkout(ctx, repo, revs[1])
 }

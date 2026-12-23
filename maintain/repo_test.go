@@ -1,7 +1,9 @@
 package maintain
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/spf13/afero"
@@ -53,6 +55,10 @@ type fakeRepo struct {
 
 	// stuck says a reset leaves the worktree as dirty as it found it.
 	stuck bool
+
+	// ahead is how many commits at head the remote does not have, as a run that stopped before its push leaves; noUpstream says the branch is on no remote.
+	ahead      int
+	noUpstream bool
 }
 
 func (r *fakeRepo) Owner() string  { return "user" }
@@ -79,6 +85,14 @@ func (r *fakeRepo) call(name string) error {
 
 // ExecCommand answers what the runner asks git about the history, and records the rest.
 func (r *fakeRepo) ExecCommand(_ context.Context, name string, args ...string) ([]byte, error) {
+	if name == "git" && len(args) == 3 && args[0] == "rev-parse" && args[2] == "@{upstream}" {
+		if err := r.call("upstream"); err != nil || r.noUpstream {
+			return nil, cmp.Or(err, errors.New("no upstream configured"))
+		}
+
+		return fmt.Appendf(nil, "c%[1]d\nc%[2]d\n", r.head, r.head-r.ahead), nil
+	}
+
 	r.record("exec " + name)
 
 	switch {
@@ -89,6 +103,10 @@ func (r *fakeRepo) ExecCommand(_ context.Context, name string, args ...string) (
 
 		if err := r.fail["checkout"]; err != nil {
 			return nil, err
+		}
+
+		if r.ahead > 0 && args[3] == fmt.Sprintf("c%d", r.head-r.ahead) {
+			r.ahead = 0
 		}
 
 		_, err := fmt.Sscanf(args[3], "c%d", &r.head)
