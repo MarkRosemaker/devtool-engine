@@ -149,6 +149,15 @@ type Event struct {
 	// was committed.
 	Committed bool `json:"committed,omitempty"`
 
+	// Skipped is set on TaskDone: the step did not run, because nothing
+	// since the repository's last clean run could change what it finds.
+	Skipped bool `json:"skipped,omitempty"`
+
+	// Waited is set on TaskDone: the seconds the step spent waiting its turn
+	// for something the run shares, such as the linter or a test slot,
+	// rather than working.
+	Waited float64 `json:"waited,omitempty"`
+
 	// Files are the paths the commit carried, sorted, set on TaskDone where
 	// Committed is. The commit says that a task changed something; this says
 	// what, which matters most for a task that writes several files as one
@@ -184,8 +193,16 @@ type Event struct {
 // StepTime is how long a step of a repository's sequence took, a step that
 // runs inside it included.
 type StepTime struct {
-	Task    string  `json:"task"`
+	Task string `json:"task"`
+
+	// Seconds is the time the step worked, and Waited the time it spent
+	// waiting its turn for what the run shares, such as the linter.
 	Seconds float64 `json:"seconds"`
+	Waited  float64 `json:"waited,omitempty"`
+
+	// Skipped marks a step that did not run, since nothing it looks at had
+	// changed.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // ModuleChange is one requirement a commit moved.

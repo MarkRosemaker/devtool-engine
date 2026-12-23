@@ -41,9 +41,17 @@ caller's sequence describes, in steps it reports as it goes:
    its place in the sequence like any task, so a repair that breaks one is
    blamed as any task would be. One that has already run is not run again;
    its step reports its commit.
+
+   Where `Spec.Unchanged` reports the repository as its last clean run left
+   it, in all that could change what its tests find, the suite is skipped:
+   it passed on that code, and the coverage recorded stands.
 4. **Tasks.** Each task that changes something is tested and committed on its
    own. A task that changed only files `Runner.Inert` names is committed
-   without testing. A task that changed nothing leaves no commit.
+   without testing, as is one that left `Spec.Unchanged` holding. A task
+   that changed nothing leaves no commit. A `Task.Pure` task, whose outcome
+   depends only on what `Spec.Unchanged` looks at, such as a linter, is
+   skipped while it holds. It is asked afresh before each, so once a task
+   changes something that matters, everything after it runs.
 5. **Push,** once, if anything was committed. Where the remote refuses it
    because its branch moved during the run, as when a pull request is merged
    meanwhile, the `Repo`'s `Push` wraps `ErrRemoteMoved` and the repository
@@ -67,6 +75,12 @@ that was pushed. Two optional checks act on it after a successful run:
 `Spec.CoverageFloor` fails a run that takes coverage from at or above it to
 below, and `Spec.PublicCoverage` fails every run of a public repository below
 it. Either failure is the report; the work is already pushed.
+
+Each step's `task_done` says what it spent waiting its turn for what the
+run shares (`waited`, in seconds): the linter, which `Runner.Serialise` lets
+one repository run at a time, and the slots that let two repositories test at
+once. The rest of the step's time is work. A skipped step says so
+(`skipped`).
 
 A task sees the figure as the run measures it: `MeasuredCoverage(ctx)` is
 the coverage of the code as the task finds it, from the test before any
