@@ -149,6 +149,15 @@ type Event struct {
 	// was committed.
 	Committed bool `json:"committed,omitempty"`
 
+	// Skipped is set on TaskDone: the step did not run, because nothing
+	// since the repository's last clean run could change what it finds.
+	Skipped bool `json:"skipped,omitempty"`
+
+	// Waited is set on TaskDone: the seconds the step spent waiting its turn
+	// for something the run shares, such as the linter or a test slot,
+	// rather than working.
+	Waited float64 `json:"waited,omitempty"`
+
 	// Files are the paths the commit carried, sorted, set on TaskDone where
 	// Committed is. The commit says that a task changed something; this says
 	// what, which matters most for a task that writes several files as one

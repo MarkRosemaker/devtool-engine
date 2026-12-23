@@ -56,6 +56,19 @@ type Spec struct {
 	// code, such as a Hugo module, supplies its own: a build of its example
 	// site, say. It runs wherever the Go tests would.
 	Test func(ctx context.Context) (float64, error)
+
+	// Unchanged, where set, reports that nothing in the repository since its
+	// last clean run, committed or not, could change what its tests or a
+	// [Task.Pure] task finds. Where it holds, the test going in and the pure
+	// tasks are skipped, a task's change is committed untested, and the
+	// coverage recorded stands. It is asked again before each, since a task
+	// can change that.
+	Unchanged func(ctx context.Context) bool
+}
+
+// unchanged reports whether spec says the repository is as its last clean run left it.
+func (s Spec) unchanged(ctx context.Context) bool {
+	return s.Unchanged != nil && s.Unchanged(ctx)
 }
 
 // Task is one named unit of work on a repository.
@@ -85,6 +98,11 @@ type Task struct {
 	// nothing to do on what it has already repaired: it runs again in its
 	// place in the sequence, like any other task.
 	Repair bool
+
+	// Pure marks a task whose outcome depends only on what [Spec.Unchanged]
+	// looks at, such as a linter on code and pins that have not moved, so it
+	// is skipped while that holds.
+	Pure bool
 }
 
 // label returns the name to show for the task in a progress table.
@@ -152,8 +170,12 @@ const maxTests = 2
 // Use it for anything that invokes golangci-lint, directly or otherwise.
 func (r *Runner) Serialise(run func(context.Context) error) func(context.Context) error {
 	return func(ctx context.Context) error {
+		queued := time.Now()
+
 		r.lint.Lock()
 		defer r.lint.Unlock()
+
+		waited(ctx, time.Since(queued))
 
 		return run(ctx)
 	}
@@ -167,6 +189,8 @@ func (r *Runner) Serialise(run func(context.Context) error) func(context.Context
 // serialised along with the linting tasks, since running their tests means
 // running the linter.
 func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, error) {
+	queued := time.Now()
+
 	if spec.LintInTests {
 		r.lint.Lock()
 		defer r.lint.Unlock()
@@ -180,6 +204,8 @@ func (r *Runner) TestCover(ctx context.Context, repo Repo, spec Spec) (float64, 
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}
+
+	waited(ctx, time.Since(queued))
 
 	if spec.Test != nil {
 		return spec.Test(ctx)
@@ -328,10 +354,14 @@ type steps struct {
 	repo   string
 	index  int
 	count  int
+
+	// waited is how long the step under way has waited its turn so far.
+	waited time.Duration
 }
 
 func (s *steps) start(label string) {
 	s.index++
+	s.waited = 0
 
 	Emit(s.events, Event{
 		Kind: TaskStart, Repo: s.repo, Task: label,
@@ -351,7 +381,16 @@ func (s *steps) within(label string) {
 
 func (s *steps) done(label string) {
 	Emit(s.events, Event{
-		Kind: TaskDone, Repo: s.repo, Task: label,
+		Kind: TaskDone, Repo: s.repo, Task: label, Waited: s.waited.Seconds(),
+		TaskIndex: s.index, TaskCount: s.count,
+	})
+}
+
+// skipped closes a step that did not run, since the repository is as its last
+// clean run left it.
+func (s *steps) skipped(label string) {
+	Emit(s.events, Event{
+		Kind: TaskDone, Repo: s.repo, Task: label, Skipped: true,
 		TaskIndex: s.index, TaskCount: s.count,
 	})
 }
@@ -359,7 +398,7 @@ func (s *steps) done(label string) {
 // committed closes a step that committed, naming what the commit carried.
 func (s *steps) committed(label string, files []string, modules []event.ModuleChange) {
 	Emit(s.events, Event{
-		Kind: TaskDone, Repo: s.repo, Task: label,
+		Kind: TaskDone, Repo: s.repo, Task: label, Waited: s.waited.Seconds(),
 		Committed: true, Files: files, Modules: modules,
 		TaskIndex: s.index, TaskCount: s.count,
 	})
@@ -369,7 +408,7 @@ func (s *steps) committed(label string, files []string, modules []event.ModuleCh
 // rather than leaving a reader to find it in the error's prose.
 func (s *steps) failed(label string, err error) error {
 	Emit(s.events, Event{
-		Kind: TaskDone, Repo: s.repo, Task: label, Err: err.Error(),
+		Kind: TaskDone, Repo: s.repo, Task: label, Err: err.Error(), Waited: s.waited.Seconds(),
 		TaskIndex: s.index, TaskCount: s.count,
 	})
 
@@ -388,6 +427,7 @@ func (r *Runner) update(
 
 	// The three beyond the tasks: preparing, the test going in, and the push.
 	st := &steps{events: events, repo: repo.String(), count: len(tasks) + 3}
+	ctx = withWaits(ctx, &st.waited)
 
 	st.start("prepare")
 
@@ -399,20 +439,29 @@ func (r *Runner) update(
 
 	// Establish that the repository is healthy before changing anything, so a
 	// pre-existing failure is not reported against the first task that runs.
+	// A repository as its last clean run left it passed then.
 	st.start("test")
 
-	var fixed repaired
+	var (
+		fixed    repaired
+		coverage = spec.Coverage
+		err      error
+	)
 
-	coverage, err := r.TestCover(ctx, repo, spec)
-	if err != nil {
-		if fixed, coverage, err = r.repair(ctx, repo, spec, tasks, st, err); err != nil {
-			return st.failed("test", err)
+	if spec.unchanged(ctx) {
+		st.skipped("test")
+	} else {
+		coverage, err = r.TestCover(ctx, repo, spec)
+		if err != nil {
+			if fixed, coverage, err = r.repair(ctx, repo, spec, tasks, st, err); err != nil {
+				return st.failed("test", err)
+			}
+
+			res.Commits = append(res.Commits, fixed.names...)
 		}
 
-		res.Commits = append(res.Commits, fixed.names...)
+		st.done("test")
 	}
-
-	st.done("test")
 
 	ctx = withMeasuredCoverage(ctx, &coverage)
 
@@ -426,6 +475,13 @@ func (r *Runner) update(
 		if slices.Contains(fixed.names, task.label()) {
 			st.start(task.label())
 			st.committed(task.label(), fixed.files, nil)
+
+			continue
+		}
+
+		if task.Pure && spec.unchanged(ctx) {
+			st.start(task.label())
+			st.skipped(task.label())
 
 			continue
 		}
@@ -620,8 +676,9 @@ func (r *Runner) apply(
 
 	// Test before committing, so a task that breaks the build is reported
 	// against that task and its damage is never pushed. A task that rewrote
-	// only inert files has nothing to break.
-	if r.relevant(spec, files) {
+	// only inert files has nothing to break, nor one that left the repository
+	// as its last clean run did in all that matters.
+	if r.relevant(spec, files) && !spec.unchanged(ctx) {
 		// Announced within the task rather than as a step of its own: this is
 		// the whole suite, often the longest silence in a repository, and it
 		// happens because the task changed something rather than because the
