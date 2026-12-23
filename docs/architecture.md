@@ -20,8 +20,10 @@ caller's sequence describes, in steps it reports as it goes:
 
 1. **Prepare.** Push the description and topics the caller gives (an empty
    one leaves the host's as it is), discard whatever an interrupted run left
-   in the worktree, and pull. Changes a reset cannot clear stop the run rather
-   than being committed as its work.
+   in the worktree, and pull, unless the caller pulled already (`Spec.Pulled`).
+   That counts for the first attempt only: one that starts over because the
+   remote moved pulls. Changes a reset cannot clear stop the run rather than
+   being committed as its work.
 2. **Bootstrap.** A repository with no Go module is given one, committed and
    pushed, and the run carries on: the same run lays down the rest of the
    scaffolding, so development can begin straight away.

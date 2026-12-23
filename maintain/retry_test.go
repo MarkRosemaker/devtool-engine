@@ -41,6 +41,22 @@ func TestAMovedRemoteStartsTheRepositoryAgain(t *testing.T) {
 	}
 }
 
+// TestAPullTheCallerMadeIsNotRepeated: a repository its caller pulled is not
+// pulled again, until the remote moves and the run starts over from it.
+func TestAPullTheCallerMadeIsNotRepeated(t *testing.T) {
+	repo := &fakeRepo{pushErrs: []error{errMoved}}
+
+	res := (&Runner{}).Update(t.Context(), repo, Spec{Pulled: true}, changes(repo), nil)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+
+	want := "test,commit,exec git,test,push,pull,test,commit,exec git,test,push"
+	if got := strings.Join(repo.calls, ","); got != want {
+		t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
+	}
+}
+
 // TestARemoteThatKeepsMovingFails: the run starts again a bounded number of
 // times, then reports the refusal.
 func TestARemoteThatKeepsMovingFails(t *testing.T) {
