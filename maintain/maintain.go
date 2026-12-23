@@ -64,6 +64,11 @@ type Spec struct {
 	// coverage recorded stands. It is asked again before each, since a task
 	// can change that.
 	Unchanged func(ctx context.Context) bool
+
+	// Pulled marks a repository the caller pulled already this run, to read
+	// what it depends on, say. The first attempt does not pull it again; one
+	// that starts over, because the remote moved, does.
+	Pulled bool
 }
 
 // unchanged reports whether spec says the repository is as its last clean run left it.
@@ -259,6 +264,9 @@ func (r *Runner) Update(
 		}
 
 		err = r.update(ctx, repo, spec, seq, events, &res)
+
+		// The caller's pull is the first attempt's alone: another starts from the remote as it is now.
+		spec.Pulled = false
 
 		if attempt == maxAttempts {
 			break
@@ -573,8 +581,10 @@ func (r *Runner) prepare(ctx context.Context, repo Repo, spec Spec) error {
 		return err
 	}
 
-	if err := repo.Pull(ctx); err != nil {
-		return fmt.Errorf("pulling latest changes: %w", err)
+	if !spec.Pulled {
+		if err := repo.Pull(ctx); err != nil {
+			return fmt.Errorf("pulling latest changes: %w", err)
+		}
 	}
 
 	// A repository with no Go module yet cannot be linted or tested, so give it
