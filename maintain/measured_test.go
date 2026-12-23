@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// TestTasksSeeTheMeasuredCoverage: a task reads the coverage of the code as
-// it finds it, measured by this run, rather than what the run before
-// recorded; and a task after one that moved it sees the new figure.
+// TestTasksSeeTheMeasuredCoverage: a task reads the coverage this run measured
+// going in, rather than what the run before recorded. The tests run once more,
+// after the tasks, so a later task sees that figure too, and the result is
+// what the tests measured at the end.
 func TestTasksSeeTheMeasuredCoverage(t *testing.T) {
 	repo := &fakeRepo{coverage: 82.5}
 
@@ -29,7 +30,7 @@ func TestTasksSeeTheMeasuredCoverage(t *testing.T) {
 	seq := func(*Runner, Repo, Spec) []Task {
 		return []Task{
 			look("first"),
-			// More tests: the run measures again before it commits.
+			// More tests, measured after the tasks.
 			{Name: "test more", Run: func(context.Context) error { repo.dirty, repo.coverage = true, 91.0; return nil }},
 			look("last"),
 		}
@@ -40,8 +41,9 @@ func TestTasksSeeTheMeasuredCoverage(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 
-	if len(seen) != 2 || seen[0] != 82.5 || seen[1] != 91.0 {
-		t.Errorf("the tasks saw %v, want [82.5 91]: measured, not the 70 recorded before", seen)
+	if len(seen) != 2 || seen[0] != 82.5 || seen[1] != 82.5 || res.Coverage != 91.0 {
+		t.Errorf("the tasks saw %v and the run reports %v, want [82.5 82.5] and 91: measured, not the 70 recorded before",
+			seen, res.Coverage)
 	}
 }
 

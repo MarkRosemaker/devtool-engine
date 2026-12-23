@@ -48,9 +48,9 @@ func TestRunnerUpdate(t *testing.T) {
 		}
 
 		// The order is the load-bearing part: metadata and a clean worktree
-		// first, a test before anything changes, then a test before each
-		// commit, and the push only once.
-		want := "description,topics,pull,test,test,commit,push"
+		// first, a test before anything changes, a commit for each task
+		// that changed something, one test over them all, and the push only once.
+		want := "description,topics,pull,test,commit,exec git,test,push"
 		if got := strings.Join(repo.calls, ","); got != want {
 			t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
 		}

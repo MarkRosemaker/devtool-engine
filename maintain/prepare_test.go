@@ -31,7 +31,7 @@ func TestARepositoryWithoutAModuleIsScaffoldedInOneRun(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 
-	want := "pull,mod init,commit,push,test,test,commit,push"
+	want := "pull,mod init,commit,push,test,commit,exec git,test,push"
 	if got := strings.Join(repo.calls, ","); got != want {
 		t.Errorf("calls =\n  %s\nwant\n  %s", got, want)
 	}
