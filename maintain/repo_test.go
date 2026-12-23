@@ -2,6 +2,7 @@ package maintain
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/afero"
 )
@@ -28,9 +29,15 @@ type fakeRepo struct {
 	// so a test can say which files a task touched and not only that it did.
 	changed []string
 
-	// testErr is what the tests report while the worktree is dirty, so a test
-	// can have a task's changes break them.
+	// testErr is what the tests report on a change made while it is set,
+	// dirty or committed, so a test can have a task's changes break them.
 	testErr error
+
+	// broken says, for each commit after the first, whether the tests fail on
+	// it, and head is the commit the worktree is at: a history the runner can
+	// move through to find which commit broke them.
+	broken []bool
+	head   int
 
 	// calls records every method with an effect, in the order it was called.
 	calls []string
@@ -70,10 +77,31 @@ func (r *fakeRepo) call(name string) error {
 	return r.fail[name]
 }
 
-func (r *fakeRepo) ExecCommand(_ context.Context, name string, _ ...string) ([]byte, error) {
+// ExecCommand answers what the runner asks git about the history, and records the rest.
+func (r *fakeRepo) ExecCommand(_ context.Context, name string, args ...string) ([]byte, error) {
 	r.record("exec " + name)
 
+	switch {
+	case name == "git" && len(args) == 2 && args[0] == "rev-parse":
+		return fmt.Appendf(nil, "c%d\n", r.head), r.fail["rev-parse"]
+	case name == "git" && len(args) == 4 && args[0] == "reset":
+		r.record("checkout " + args[3])
+
+		if err := r.fail["checkout"]; err != nil {
+			return nil, err
+		}
+
+		_, err := fmt.Sscanf(args[3], "c%d", &r.head)
+
+		return nil, err
+	}
+
 	return nil, nil
+}
+
+// brokenAt reports whether the tests fail on the commit the worktree is at.
+func (r *fakeRepo) brokenAt() bool {
+	return r.head > 0 && r.broken[r.head-1]
 }
 
 func (r *fakeRepo) Pull(context.Context) error { return r.call("pull") }
@@ -97,6 +125,8 @@ func (r *fakeRepo) CommitAll(string) error {
 		return err
 	}
 
+	r.broken = append(r.broken[:r.head], r.brokenAt() || r.testErr != nil)
+	r.head++
 	r.dirty = false
 
 	return nil
@@ -129,7 +159,7 @@ func (r *fakeRepo) IsGoRepo() (bool, error) { return !r.notGo, r.fail["is go"] }
 func (r *fakeRepo) GoTestCover(context.Context) (float64, error) {
 	r.record("test")
 
-	if r.dirty && r.testErr != nil {
+	if (r.dirty || r.brokenAt()) && r.testErr != nil {
 		return 0, r.testErr
 	}
 

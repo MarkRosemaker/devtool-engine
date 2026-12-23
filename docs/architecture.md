@@ -45,14 +45,23 @@ caller's sequence describes, in steps it reports as it goes:
    Where `Spec.Unchanged` reports the repository as its last clean run left
    it, in all that could change what its tests find, the suite is skipped:
    it passed on that code, and the coverage recorded stands.
-4. **Tasks.** Each task that changes something is tested and committed on its
-   own. A task that changed only files `Runner.Inert` names is committed
-   without testing, as is one that left `Spec.Unchanged` holding. A task
-   that changed nothing leaves no commit. A `Task.Pure` task, whose outcome
-   depends only on what `Spec.Unchanged` looks at, such as a linter, is
-   skipped while it holds. It is asked afresh before each, so once a task
-   changes something that matters, everything after it runs.
-5. **Push,** once, if anything was committed. Where the remote refuses it
+4. **Tasks.** Each task that changes something is committed on its own,
+   untested. A task that changed nothing leaves no commit. A `Task.Pure`
+   task, whose outcome depends only on what `Spec.Unchanged` looks at, such
+   as a linter, is skipped while it holds, or while its own `Task.Unchanged`
+   does where it brings one. It is asked afresh before each, so once a task
+   changes something that matters, everything after it runs. A task can tell
+   the parts of its work apart with `Part`, each a `task_start` and
+   `task_done` inside its step.
+5. **Retest.** The suite runs once over everything the tasks committed, and
+   its figure is the coverage. A commit of files `Runner.Inert` names, or
+   one that left `Spec.Unchanged` holding, is not counted, and with nothing
+   else the step is skipped. Where the suite fails, each counted commit but
+   the last is tested in turn, and the first it fails on is blamed: the run
+   fails with that task's name, what its commit changed and the test output,
+   and nothing is pushed. Testing once rather than after each task is what
+   keeps a slow suite from running as often as there are tasks.
+6. **Push,** once, if anything was committed. Where the remote refuses it
    because its branch moved during the run, as when a pull request is merged
    meanwhile, the `Repo`'s `Push` wraps `ErrRemoteMoved` and the repository
    starts again from step 1: preparing discards what the run committed and
@@ -82,11 +91,11 @@ one repository run at a time, and the slots that let two repositories test at
 once. The rest of the step's time is work. A skipped step says so
 (`skipped`).
 
-A task sees the figure as the run measures it: `MeasuredCoverage(ctx)` is
-the coverage of the code as the task finds it, from the test before any
-changes and each test after a task. A task that reports coverage, such as one
-writing a badge, then shows this run's figure rather than the one recorded
-before it. A task run before the first measurement, by a repair, sees none.
+A task sees the figure this run measured going in: `MeasuredCoverage(ctx)`
+is the coverage of the code before any task changed it. A task that reports
+coverage, such as one writing a badge, then shows this run's figure rather
+than the one recorded before it. A task run before the first measurement, by
+a repair, sees none.
 
 Everything that runs golangci-lint, including the tests of a repository whose
 tests lint (`Spec.LintInTests`), holds one lock on the `Runner`, so two

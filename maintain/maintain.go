@@ -103,6 +103,20 @@ type Task struct {
 	// looks at, such as a linter on code and pins that have not moved, so it
 	// is skipped while that holds.
 	Pure bool
+
+	// Unchanged, where set, says in place of [Spec.Unchanged] whether a pure
+	// task would find nothing new: a linter, say, that does not read the
+	// generated code [Spec.Unchanged] has to count.
+	Unchanged func(ctx context.Context) bool
+}
+
+// unchanged reports whether a pure task would find nothing new.
+func (t Task) unchanged(ctx context.Context, spec Spec) bool {
+	if t.Unchanged != nil {
+		return t.Unchanged(ctx)
+	}
+
+	return spec.unchanged(ctx)
 }
 
 // label returns the name to show for the task in a progress table.
@@ -355,6 +369,9 @@ type steps struct {
 	index  int
 	count  int
 
+	// label is the step under way.
+	label string
+
 	// waited is how long the step under way has waited its turn so far.
 	waited time.Duration
 }
@@ -362,6 +379,7 @@ type steps struct {
 func (s *steps) start(label string) {
 	s.index++
 	s.waited = 0
+	s.label = label
 
 	Emit(s.events, Event{
 		Kind: TaskStart, Repo: s.repo, Task: label,
@@ -425,9 +443,10 @@ func (r *Runner) update(
 ) error {
 	tasks := seq(r, repo, spec)
 
-	// The three beyond the tasks: preparing, the test going in, and the push.
-	st := &steps{events: events, repo: repo.String(), count: len(tasks) + 3}
-	ctx = withWaits(ctx, &st.waited)
+	// The four beyond the tasks: preparing, the test going in, the test of what
+	// the tasks changed, and the push.
+	st := &steps{events: events, repo: repo.String(), count: len(tasks) + 4}
+	ctx = withSteps(ctx, st)
 
 	st.start("prepare")
 
@@ -465,11 +484,11 @@ func (r *Runner) update(
 
 	ctx = withMeasuredCoverage(ctx, &coverage)
 
-	// The coverage figure follows the code: every task that changes something
-	// tests are sensitive to runs the suite before it commits, and the last of
-	// those ran on exactly the code that is pushed — anything committed after
-	// it touched only files the tests cannot see. So the latest measurement is
-	// the figure, and the run never tests again just to take it.
+	// Each task's change is committed untested, and the suite runs once over
+	// all of them at the end (retest), rather than once per task: a slow suite
+	// otherwise ran as often as there were tasks that changed something.
+	var untested []untestedCommit
+
 	for _, task := range tasks {
 		// A repair committed on the way in is told at its own step.
 		if slices.Contains(fixed.names, task.label()) {
@@ -479,19 +498,27 @@ func (r *Runner) update(
 			continue
 		}
 
-		if task.Pure && spec.unchanged(ctx) {
+		if task.Pure && task.unchanged(ctx, spec) {
 			st.start(task.label())
 			st.skipped(task.label())
 
 			continue
 		}
 
-		committed, err := r.apply(ctx, repo, spec, task, st, &coverage)
+		committed, pending, err := r.apply(ctx, repo, spec, task, st)
 		if err != nil {
 			return err
 		}
 
 		res.Commits = append(res.Commits, committed...)
+
+		if pending != nil {
+			untested = append(untested, *pending)
+		}
+	}
+
+	if err := r.retest(ctx, repo, spec, st, untested, &coverage); err != nil {
+		return err
 	}
 
 	st.start("push")
@@ -651,67 +678,144 @@ func unrepaired(repo Repo, failure, why error) error {
 // A task that leaves the worktree clean had nothing to do, which is the normal
 // case once a repository is in good shape.
 func (r *Runner) apply(
-	ctx context.Context, repo Repo, spec Spec, task Task, st *steps, coverage *float64,
-) (committed []string, err error) {
+	ctx context.Context, repo Repo, spec Spec, task Task, st *steps,
+) (committed []string, pending *untestedCommit, err error) {
 	st.start(task.label())
 
 	// Read before the task runs, so a commit can say which modules it moved.
 	goMod := readGoMod(repo.Fs())
 
 	if err := task.Run(ctx); err != nil {
-		return nil, st.failed(task.label(), fmt.Errorf("%s: %w", task.Name, err))
+		return nil, nil, st.failed(task.label(), fmt.Errorf("%s: %w", task.Name, err))
 	}
 
 	files, err := repo.GetChangedFiles()
 	if err != nil {
-		return nil, st.failed(task.label(),
+		return nil, nil, st.failed(task.label(),
 			fmt.Errorf("%s: getting changed files: %w", task.Name, err))
 	}
 
 	if len(files) == 0 {
 		st.done(task.label())
 
-		return nil, nil
+		return nil, nil, nil
 	}
 
-	// Test before committing, so a task that breaks the build is reported
-	// against that task and its damage is never pushed. A task that rewrote
-	// only inert files has nothing to break, nor one that left the repository
-	// as its last clean run did in all that matters.
-	if r.relevant(spec, files) && !spec.unchanged(ctx) {
-		// Announced within the task rather than as a step of its own: this is
-		// the whole suite, often the longest silence in a repository, and it
-		// happens because the task changed something rather than because the
-		// sequence asked for it.
-		testing := task.label() + " → test"
-
-		st.within(testing)
-
-		measured, err := r.TestCover(ctx, repo, spec)
-		if err != nil {
-			// The changes are what to look at first, and the next run discards
-			// them, so the failure is the only place they are still told —
-			// ahead of the test output, which can run to hundreds of lines.
-			return nil, st.failed(task.label(), fmt.Errorf("%s: testing after changes:\n%s\n%w",
-				task.Name, describeChanges(files, moduleChanges(goMod, readGoMod(repo.Fs()))), err))
-		}
-
-		*coverage = measured
-
-		st.done(testing)
-	}
+	modules := moduleChanges(goMod, readGoMod(repo.Fs()))
 
 	if err := repo.CommitAll(task.Name); err != nil {
-		return nil, st.failed(task.label(),
+		return nil, nil, st.failed(task.label(),
 			fmt.Errorf("%s: committing: %w", task.Name, err))
 	}
 
 	slog.InfoContext(ctx, "committed",
 		"repo", repo.String(), "task", task.Name, "files", len(files))
 
-	st.committed(task.label(), collapseVendor(files), moduleChanges(goMod, readGoMod(repo.Fs())))
+	// A task that rewrote only inert files has nothing to break, nor one that
+	// left the repository as its last clean run did in all that matters.
+	if r.relevant(spec, files) && !spec.unchanged(ctx) {
+		rev, err := head(ctx, repo)
+		if err != nil {
+			return nil, nil, st.failed(task.label(), fmt.Errorf("%s: %w", task.Name, err))
+		}
 
-	return task.describe(files), nil
+		pending = &untestedCommit{task: task, rev: rev, files: files, modules: modules}
+	}
+
+	st.committed(task.label(), collapseVendor(files), modules)
+
+	return task.describe(files), pending, nil
+}
+
+// untestedCommit is a task's commit the tests have not run on yet.
+type untestedCommit struct {
+	task    Task
+	rev     string
+	files   []string
+	modules []event.ModuleChange
+}
+
+// retest runs the tests once over what the tasks committed, and takes their
+// figure. Where they fail, it finds the first commit they fail on, testing
+// each in turn, and blames that task, so a task that breaks the build is
+// reported against it and its damage is never pushed.
+func (r *Runner) retest(
+	ctx context.Context, repo Repo, spec Spec, st *steps, untested []untestedCommit, coverage *float64,
+) error {
+	st.start("retest")
+
+	if len(untested) == 0 {
+		st.skipped("retest")
+
+		return nil
+	}
+
+	measured, err := r.TestCover(ctx, repo, spec)
+	if err == nil {
+		*coverage = measured
+
+		st.done("retest")
+
+		return nil
+	}
+
+	culprit, err := r.culprit(ctx, repo, spec, st, untested, err)
+	if err != nil {
+		return st.failed("retest", err)
+	}
+
+	// The changes are what to look at first, and the next run discards them,
+	// so the failure is the only place they are still told — ahead of the
+	// test output, which can run to hundreds of lines.
+	return st.failed(culprit.task.label(), fmt.Errorf("%s: testing after changes:\n%s\n%w",
+		culprit.task.Name, describeChanges(culprit.files, culprit.modules), culprit.err))
+}
+
+// blamed is the commit the tests first fail on, and how.
+type blamed struct {
+	untestedCommit
+	err error
+}
+
+// culprit tests each untested commit but the last, which failed already, in
+// order, and returns the first that fails. The worktree is left at the last.
+func (r *Runner) culprit(
+	ctx context.Context, repo Repo, spec Spec, st *steps, untested []untestedCommit, last error,
+) (blamed, error) {
+	tip := untested[len(untested)-1]
+
+	for _, c := range untested[:len(untested)-1] {
+		st.within("retest → " + c.task.label())
+
+		if err := checkout(ctx, repo, c.rev); err != nil {
+			return blamed{}, err
+		}
+
+		if _, err := r.TestCover(ctx, repo, spec); err != nil {
+			return blamed{c, err}, checkout(ctx, repo, tip.rev)
+		}
+	}
+
+	return blamed{tip, last}, checkout(ctx, repo, tip.rev)
+}
+
+// head is the commit the repository is at.
+func head(ctx context.Context, repo Repo) (string, error) {
+	out, err := repo.ExecCommand(ctx, "git", "rev-parse", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("reading the commit: %w", err)
+	}
+
+	return strings.TrimSpace(string(out)), nil
+}
+
+// checkout moves the branch and worktree to rev.
+func checkout(ctx context.Context, repo Repo, rev string) error {
+	if _, err := repo.ExecCommand(ctx, "git", "reset", "-q", "--hard", rev); err != nil {
+		return fmt.Errorf("checking out %s: %w", rev, err)
+	}
+
+	return nil
 }
 
 // relevant reports whether a set of changed files is worth testing over.

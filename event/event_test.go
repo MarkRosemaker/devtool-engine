@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -461,7 +460,7 @@ func TestExpectedIsRead(t *testing.T) {
 	}
 
 	want := []StepTime{{Task: "prepare", Seconds: 2.5}, {Task: "test", Seconds: 40}}
-	if len(events) != 1 || !slices.Equal(events[0].Expected["a/b"], want) {
+	if len(events) != 1 || !reflect.DeepEqual(events[0].Expected["a/b"], want) {
 		t.Errorf("read %+v", events)
 	}
 }

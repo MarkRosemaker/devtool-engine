@@ -203,6 +203,9 @@ type StepTime struct {
 	// Skipped marks a step that did not run, since nothing it looks at had
 	// changed.
 	Skipped bool `json:"skipped,omitempty"`
+
+	// Parts are the parts the step told apart, timed the same way.
+	Parts []StepTime `json:"parts,omitempty"`
 }
 
 // ModuleChange is one requirement a commit moved.
