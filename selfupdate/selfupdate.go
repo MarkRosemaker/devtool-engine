@@ -186,7 +186,7 @@ func (u *Updater) Latest(ctx context.Context) (string, error) {
 
 	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Version}}",
 		u.Module+"@latest")
-	cmd.Env = u.env()
+	cmd.Env = u.env(ctx)
 
 	// Asked from outside any module, because inside one that vendors its
 	// dependencies the toolchain refuses the question: "cannot query module
@@ -217,7 +217,7 @@ func (u *Updater) Latest(ctx context.Context) (string, error) {
 // that landed in between.
 func (u *Updater) install(ctx context.Context, version string) error {
 	cmd := exec.CommandContext(ctx, "go", "install", u.Module+"@"+version)
-	cmd.Env = u.env()
+	cmd.Env = u.env(ctx)
 
 	// Output rather than Run: an ExitError only carries stderr when the
 	// command was run this way, and "exit status 1" on its own says nothing
@@ -235,13 +235,13 @@ func (u *Updater) install(ctx context.Context, version string) error {
 // GONOPROXY and GONOSUMDB name the module rather than GOPROXY naming nothing:
 // the bypass has to be narrow, or the toolchain download goes direct with it,
 // and that is served by the proxy.
-func (u *Updater) env() []string {
+func (u *Updater) env(ctx context.Context) []string {
 	env := append(os.Environ(), "GO111MODULE=on")
 
 	if u.Direct {
 		env = append(env,
-			"GONOPROXY="+prepend(patterns("GONOPROXY"), u.Module),
-			"GONOSUMDB="+prepend(patterns("GONOSUMDB"), u.Module),
+			"GONOPROXY="+prepend(patterns(ctx, "GONOPROXY"), u.Module),
+			"GONOSUMDB="+prepend(patterns(ctx, "GONOSUMDB"), u.Module),
 		)
 	}
 
@@ -256,13 +256,10 @@ func (u *Updater) env() []string {
 // hypothetical: it left this module exempt while its own private dependency
 // was not, and the install failed trying to verify that dependency against the
 // public checksum database.
-func patterns(key string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-
-	return os.Getenv("GOPRIVATE")
-}
+//
+// "go env" rather than the environment, since it also knows what the machine
+// set with "go env -w", and gives GOPRIVATE's value where key has none.
+func patterns(ctx context.Context, key string) string { return goEnv(ctx, key) }
 
 // prepend puts module at the front of a comma-separated pattern list, leaving
 // an empty list as just the module and not repeating a module already in it.

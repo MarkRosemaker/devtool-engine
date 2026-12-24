@@ -86,7 +86,7 @@ func (r Result) ErrorMessage() string {
 		html.EscapeString(r.Err.Error()))
 }
 
-// maxNoteLen is how much of an error fits in the table before it starts
+// maxNoteLen is how many characters of an error fit in the table before it starts
 // crowding out the other rows.
 const maxNoteLen = 60
 
@@ -96,12 +96,13 @@ func (r Result) notes() string {
 	case r.Pending:
 		return "⏳"
 	case r.Err != nil:
-		msg := r.Err.Error()
+		// on one line, as a line end or a tab would break the table's row
+		msg := []rune(strings.Join(strings.Fields(r.Err.Error()), " "))
 		if len(msg) > maxNoteLen {
-			msg = msg[:maxNoteLen] + "…"
+			msg = append(msg[:maxNoteLen], '…')
 		}
 
-		return "ERR: " + msg
+		return "ERR: " + string(msg)
 	case len(r.Commits) == 0:
 		return "—"
 	}
@@ -140,7 +141,7 @@ func RenderTable(results []Result) string {
 
 	_ = w.Flush()
 
-	return "<pre>" + buf.String() + "</pre>"
+	return "<pre>" + html.EscapeString(buf.String()) + "</pre>"
 }
 
 // Board collects the results of a run as they arrive, holding them in a fixed

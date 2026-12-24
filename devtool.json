@@ -1,6 +1,8 @@
 {
+	"description": "The machinery behind devtool: apply tasks to many Go repositories, testing, committing and pushing what they change, and follow the run as it goes.",
 	"coverage": 96.6,
-	"devtoolVersion": "v0.0.0-20261224221952-8eef931b102f",
+	"devtoolVersion": "v0.0.0-20261224231914-493771370504",
+	"reviewed": "2026-12-24T23:33:55Z",
 	"kind": "library",
 	"tools": {
 		"golangci-lint": "v2.16.0",
