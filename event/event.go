@@ -18,7 +18,9 @@ package event
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -289,40 +291,42 @@ const maxStrayReports = 5
 // is what let that run. A skipped line is written to the log, which is a
 // different stream on purpose.
 //
-// What remains fatal is a stream that cannot be read at all — a line past the
-// buffer, a broken pipe — since that is not a stray line but a lost one, and a
-// table built from what arrived before it would be quietly wrong.
+// A line is read whole however long it is. What remains fatal is a stream that
+// cannot be read at all, such as a broken pipe, since that is not a stray line
+// but a lost one, and a table built from what arrived before it would be
+// quietly wrong.
 //
 // Unknown *fields* are accepted, which is what lets a newer producer add one
 // without breaking an older reader.
 func Read(r io.Reader, fn func(Event)) error {
-	scan := bufio.NewScanner(r)
-
-	// A line carries a whole event, and an error message can be long, so the
-	// default 64KiB limit is worth raising.
-	scan.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	// A line carries a whole event, however long: an error can quote all a
+	// test run said, and a reader that gives up on one line loses the rest.
+	br := bufio.NewReaderSize(r, 64<<10)
 
 	strays := 0
 
-	for scan.Scan() {
-		line := scan.Bytes()
-		if len(line) == 0 {
-			continue
+	for {
+		line, readErr := br.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return fmt.Errorf("reading events: %w", readErr)
 		}
 
-		ev, err := decode(line)
-		if err != nil {
-			strays++
+		if line = bytes.TrimSpace(line); len(line) > 0 {
+			ev, err := decode(line)
+			if err == nil {
+				fn(ev)
+			} else {
+				strays++
 
-			if strays <= maxStrayReports {
-				slog.Warn("not an event, skipped",
-					"line", string(line), "why", err)
+				if strays <= maxStrayReports {
+					slog.Warn("not an event, skipped", "line", quoted(line), "why", err)
+				}
 			}
-
-			continue
 		}
 
-		fn(ev)
+		if readErr != nil {
+			break
+		}
 	}
 
 	if strays > maxStrayReports {
@@ -330,11 +334,20 @@ func Read(r io.Reader, fn func(Event)) error {
 			"skipped", strays, "reported", maxStrayReports)
 	}
 
-	if err := scan.Err(); err != nil {
-		return fmt.Errorf("reading events: %w", err)
+	return nil
+}
+
+// maxQuoted is how much of a stray line a warning quotes.
+const maxQuoted = 1 << 10
+
+// quoted is as much of line as a warning quotes: a stray line can be as long
+// as any other.
+func quoted(line []byte) string {
+	if len(line) <= maxQuoted {
+		return string(line)
 	}
 
-	return nil
+	return fmt.Sprintf("%s… (%d bytes)", line[:maxQuoted], len(line))
 }
 
 // decode turns one line into an event, saying why it is not one where it is

@@ -2,14 +2,17 @@ package event
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"flag"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -418,25 +421,6 @@ func TestEmitStampsAndToleratesNil(t *testing.T) {
 	}
 }
 
-// A line too long to read is a lost line, not a stray one, so it ends the
-// read with an error instead of being skipped: a table built from the events
-// before it would be quietly wrong.
-func TestReadFailsOnALineItCannotHold(t *testing.T) {
-	stream := `{"kind":"run_start"}` + "\n" +
-		`{"kind":"repo_done","repo":"user/alpha","err":"` + strings.Repeat("x", 2<<20) + `"}` + "\n"
-
-	var got []Event
-
-	err := Read(strings.NewReader(stream), func(ev Event) { got = append(got, ev) })
-	if err == nil {
-		t.Fatal("a line past the buffer was read as though nothing was lost")
-	}
-
-	if len(got) != 1 || got[0].Kind != RunStart {
-		t.Errorf("got %+v, want only the event before the lost line", got)
-	}
-}
-
 // The goal travels on RunStart, beside the repositories it is set against.
 func TestGoalIsRead(t *testing.T) {
 	var events []Event
@@ -462,5 +446,50 @@ func TestExpectedIsRead(t *testing.T) {
 	want := []StepTime{{Task: "prepare", Seconds: 2.5}, {Task: "test", Seconds: 40}}
 	if len(events) != 1 || !reflect.DeepEqual(events[0].Expected["a/b"], want) {
 		t.Errorf("read %+v", events)
+	}
+}
+
+// TestReadTakesALineOfAnyLength: an event as long as an error quoting all a
+// test run said is read whole, and the events after it with it. A reader with
+// a limit gave up on the whole stream at the first line past it.
+func TestReadTakesALineOfAnyLength(t *testing.T) {
+	long := strings.Repeat("--- FAIL: TestRace\n", 200_000)
+
+	b, err := json.Marshal(Event{Kind: RepoDone, Repo: "user/alpha", Err: long})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stray := strings.Repeat("x", 3<<20)
+	stream := `{"kind":"run_start"}` + "\r\n\r\n" + string(b) + "\n" + stray + "\n" + `{"kind":"run_done"}`
+
+	logged := captureLog(t)
+
+	var got []Event
+
+	if err := Read(strings.NewReader(stream), func(ev Event) { got = append(got, ev) }); err != nil {
+		t.Fatalf("a long line ended the read: %v", err)
+	}
+
+	if len(got) != 3 || got[0].Kind != RunStart || got[1].Err != long || got[2].Kind != RunDone {
+		t.Errorf("read %d events, want run_start, the long repo_done whole, and run_done", len(got))
+	}
+
+	if n := strings.Count(logged.String(), "not an event"); n != 1 {
+		t.Errorf("%d lines were taken for strays, want the one: a blank line is none", n)
+	}
+
+	if n := logged.Len(); n > 4<<10 || !strings.Contains(logged.String(), "(3145728 bytes)") {
+		t.Errorf("the long stray line was logged in %d bytes, want it cut, with its length", n)
+	}
+}
+
+// A stream that fails is reported, not taken for its end.
+func TestReadReportsAFailingStream(t *testing.T) {
+	broken := errors.New("pipe broken")
+
+	err := Read(io.MultiReader(strings.NewReader(`{"kind":"run_start"}`+"\n"), iotest.ErrReader(broken)), func(Event) {})
+	if !errors.Is(err, broken) {
+		t.Errorf("err = %v, want the stream's", err)
 	}
 }
