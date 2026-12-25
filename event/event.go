@@ -98,7 +98,8 @@ func (k Kind) Valid() bool { return slices.Contains(kinds, k) }
 //
 // Everything optional is omitted rather than written empty, which keeps a
 // line short enough to read and means adding a field later does not disturb
-// the lines that do not use it. That is the extension mechanism: a new datum
+// the lines that do not use it: omitzero for a number or a boolean, which
+// omitempty leaves in. That is the extension mechanism: a new datum
 // gets a new field, which both ends then see at compile time, and a reader
 // that predates it ignores what it does not know. There is deliberately no
 // free-form map — a corner of the contract neither end can check is not a
@@ -126,7 +127,7 @@ type Event struct {
 	// Goal is how many repositories the portfolio should hold by now, for a
 	// reporter to set beside how many Repos it holds. Set on RunStart, and
 	// only by a run over the whole portfolio.
-	Goal int `json:"goal,omitempty"`
+	Goal int `json:"goal,omitzero"`
 
 	// Expected is how long each repository's steps took the last time a run
 	// got through it, by "owner/name", for a reporter to estimate progress
@@ -144,21 +145,21 @@ type Event struct {
 	// changing something — carries its parent's index rather than one of its
 	// own, so the pair stays a fraction of the sequence rather than of
 	// whatever happened to occur.
-	TaskIndex int `json:"taskIndex,omitempty"`
-	TaskCount int `json:"taskCount,omitempty"`
+	TaskIndex int `json:"taskIndex,omitzero"`
+	TaskCount int `json:"taskCount,omitzero"`
 
 	// Committed is set on TaskDone: the task changed something and the change
 	// was committed.
-	Committed bool `json:"committed,omitempty"`
+	Committed bool `json:"committed,omitzero"`
 
 	// Skipped is set on TaskDone: the step did not run, because nothing
 	// since the repository's last clean run could change what it finds.
-	Skipped bool `json:"skipped,omitempty"`
+	Skipped bool `json:"skipped,omitzero"`
 
 	// Waited is set on TaskDone: the seconds the step spent waiting its turn
 	// for something the run shares, such as the linter or a test slot,
 	// rather than working.
-	Waited float64 `json:"waited,omitempty"`
+	Waited float64 `json:"waited,omitzero"`
 
 	// Files are the paths the commit carried, sorted, set on TaskDone where
 	// Committed is. The commit says that a task changed something; this says
@@ -174,12 +175,12 @@ type Event struct {
 
 	// Coverage and PrevCoverage are set on RepoDone. Both, because reporting
 	// the change is the point of keeping either.
-	Coverage     float64 `json:"coverage,omitempty"`
-	PrevCoverage float64 `json:"prevCoverage,omitempty"`
+	Coverage     float64 `json:"coverage,omitzero"`
+	PrevCoverage float64 `json:"prevCoverage,omitzero"`
 
 	// Commits and Pushed are set on RepoDone.
 	Commits []string `json:"commits,omitempty"`
-	Pushed  bool     `json:"pushed,omitempty"`
+	Pushed  bool     `json:"pushed,omitzero"`
 
 	// Err is the failure that stopped this repository, as text. Text rather
 	// than an error, because this crosses a process boundary: what survives
@@ -200,11 +201,11 @@ type StepTime struct {
 	// Seconds is the time the step worked, and Waited the time it spent
 	// waiting its turn for what the run shares, such as the linter.
 	Seconds float64 `json:"seconds"`
-	Waited  float64 `json:"waited,omitempty"`
+	Waited  float64 `json:"waited,omitzero"`
 
 	// Skipped marks a step that did not run, since nothing it looks at had
 	// changed.
-	Skipped bool `json:"skipped,omitempty"`
+	Skipped bool `json:"skipped,omitzero"`
 
 	// Parts are the parts the step told apart, timed the same way.
 	Parts []StepTime `json:"parts,omitempty"`

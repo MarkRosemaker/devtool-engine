@@ -15,8 +15,9 @@ func withMeasuredCoverage(ctx context.Context, coverage *float64) context.Contex
 
 // MeasuredCoverage is the coverage the run measured going in, before any task
 // changed the code, for a task that reports it, such as one writing a
-// coverage badge: the tests run again only once the tasks are done. Outside a run, or before its first measurement, there is
-// none, and the task falls back to the figure recorded before the run.
+// coverage badge: the tests run again only once the tasks are done. Outside a
+// run, or before its first measurement, there is none, and the task falls back
+// to the figure recorded before the run.
 func MeasuredCoverage(ctx context.Context) (float64, bool) {
 	coverage, ok := ctx.Value(measuredKey{}).(*float64)
 	if !ok {

@@ -403,6 +403,16 @@ func TestReadToleratesUnknownFields(t *testing.T) {
 
 // Emit stamps every event it passes on, through a plain function as through
 // any other emitter, and does nothing where there is no emitter at all.
+func TestWriteLeavesOutWhatIsNotSet(t *testing.T) {
+	var buf strings.Builder
+
+	Write(&buf).Emit(Event{Kind: RepoStart, Repo: "a/b"})
+
+	if want := `{"kind":"repo_start","ts":"0001-01-01T00:00:00Z","repo":"a/b"}` + "\n"; buf.String() != want {
+		t.Errorf("got  %swant %s", buf.String(), want)
+	}
+}
+
 func TestEmitStampsAndToleratesNil(t *testing.T) {
 	Emit(nil, Event{Kind: RunStart}) // a caller that wants no reporting passes nil
 

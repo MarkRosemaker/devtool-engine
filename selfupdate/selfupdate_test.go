@@ -92,11 +92,11 @@ func TestEnvGoesDirectOnlyWhenAsked(t *testing.T) {
 		}
 	}
 
-	if got := strings.Join((&Updater{}).env(), " "); strings.Contains(got, "GONOPROXY=") {
+	if got := strings.Join((&Updater{}).env(t.Context()), " "); strings.Contains(got, "GONOPROXY=") {
 		t.Error("bypassed the proxy without being asked")
 	}
 
-	got := strings.Join((&Updater{Module: "example.com/tool", Direct: true}).env(), " ")
+	got := strings.Join((&Updater{Module: "example.com/tool", Direct: true}).env(t.Context()), " ")
 
 	for _, want := range []string{
 		"GONOPROXY=example.com/tool",
@@ -159,7 +159,7 @@ func TestDirectKeepsTheMachinesPrivatePatterns(t *testing.T) {
 	t.Setenv("GONOPROXY", "")
 	t.Setenv("GONOSUMDB", "")
 
-	got := strings.Join((&Updater{Module: "github.com/acme/tool", Direct: true}).env(), " ")
+	got := strings.Join((&Updater{Module: "github.com/acme/tool", Direct: true}).env(t.Context()), " ")
 
 	for _, want := range []string{
 		"GONOPROXY=github.com/acme/tool,github.com/acme/*",
@@ -171,13 +171,32 @@ func TestDirectKeepsTheMachinesPrivatePatterns(t *testing.T) {
 	}
 }
 
+// What the machine set with "go env -w" is in no environment variable, and is kept as well.
+func TestDirectKeepsWhatGoEnvHolds(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "env")
+	if err := os.WriteFile(file, []byte("GOPRIVATE=github.com/acme/*\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("GOENV", file)
+
+	for _, key := range []string{"GONOPROXY", "GONOSUMDB", "GOPRIVATE"} {
+		t.Setenv(key, "")
+	}
+
+	got := strings.Join((&Updater{Module: "github.com/acme/tool", Direct: true}).env(t.Context()), " ")
+	if !strings.Contains(got, "GONOSUMDB=github.com/acme/tool,github.com/acme/*") {
+		t.Errorf("a GOPRIVATE set with go env -w was not carried across:\n%s", got)
+	}
+}
+
 // TestDirectPrefersAnExplicitBypass: where the machine set GONOPROXY itself,
 // that is what is widened, not GOPRIVATE.
 func TestDirectPrefersAnExplicitBypass(t *testing.T) {
 	t.Setenv("GOPRIVATE", "github.com/acme/*")
 	t.Setenv("GONOPROXY", "github.com/other/*")
 
-	got := strings.Join((&Updater{Module: "github.com/acme/tool", Direct: true}).env(), " ")
+	got := strings.Join((&Updater{Module: "github.com/acme/tool", Direct: true}).env(t.Context()), " ")
 	if !strings.Contains(got, "GONOPROXY=github.com/acme/tool,github.com/other/*") {
 		t.Errorf("an explicit GONOPROXY was not carried across:\n%s", got)
 	}

@@ -71,6 +71,22 @@ func TestResultNotes(t *testing.T) {
 	}
 }
 
+// An error is text, whatever it says: it stays on its row, whole characters are kept, and none of it is markup, which
+// Telegram would refuse with the whole table.
+func TestRenderTableOfAnyError(t *testing.T) {
+	got := event.RenderTable([]event.Result{
+		{Name: "a", Err: errors.New("exit status 1\nx_test.go:3:\tgot <nil>")},
+		{Name: "b", Err: errors.New(strings.Repeat("→", 61))},
+	})
+
+	want := "<pre>Repo  Coverage  Notes\n" +
+		"a     —         ERR: exit status 1 x_test.go:3: got &lt;nil&gt;\n" +
+		"b     —         ERR: " + strings.Repeat("→", 60) + "…\n</pre>"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestResultErrorMessage(t *testing.T) {
 	t.Run("no error yields no message", func(t *testing.T) {
 		if got := (event.Result{}).ErrorMessage(); got != "" {
