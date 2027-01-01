@@ -77,6 +77,11 @@ const (
 	// filed issue is about.
 	IssueFiled  Kind = "issue_filed"
 	IssueClosed Kind = "issue_closed"
+
+	// Released says a release of Repo was published: tagged Tag, at Release,
+	// its address on GitHub. Like RepoPushed, it comes at the moment it
+	// happened, before the repository's RepoDone.
+	Released Kind = "released"
 )
 
 // kinds is every kind this package knows, which is what makes a line an event
@@ -86,6 +91,7 @@ var kinds = []Kind{
 	RepoStart, RepoDone, RepoPushed,
 	TaskStart, TaskDone,
 	IssueFiled, IssueClosed,
+	Released,
 }
 
 // Valid reports whether k is a kind this package knows.
@@ -191,6 +197,11 @@ type Event struct {
 	// IssueFiled and IssueClosed.
 	Issue string `json:"issue,omitempty"`
 	Title string `json:"title,omitempty"`
+
+	// Tag is the release's tag and Release its address on GitHub, set on
+	// Released.
+	Tag     string `json:"tag,omitempty"`
+	Release string `json:"release,omitempty"`
 }
 
 // StepTime is how long a step of a repository's sequence took, a step that

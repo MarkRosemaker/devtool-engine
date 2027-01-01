@@ -62,6 +62,23 @@ func TestIssueEventsAreRead(t *testing.T) {
 	}
 }
 
+// A release event crosses the wire whole: its kind is one Read accepts, and
+// the tag and the release's address arrive with it.
+func TestReleasedEventIsRead(t *testing.T) {
+	const stream = `{"kind":"released","repo":"o/n","tag":"v0.1.42","release":"https://github.com/o/n/releases/tag/v0.1.42"}` + "\n"
+
+	var got []Event
+
+	if err := Read(strings.NewReader(stream), func(ev Event) { got = append(got, ev) }); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []Event{{Kind: Released, Repo: "o/n", Tag: "v0.1.42", Release: "https://github.com/o/n/releases/tag/v0.1.42"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read %+v\nwant %+v", got, want)
+	}
+}
+
 // TestReadSkipsWhatIsNotAnEvent: the events on either side of a stray line
 // still arrive. A run that went perfectly well should not lose its report
 // because something else wrote one line to the stream.
