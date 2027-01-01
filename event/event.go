@@ -79,8 +79,8 @@ const (
 	IssueClosed Kind = "issue_closed"
 
 	// Released says a release of Repo was published: tagged Tag, at Release,
-	// its address on GitHub. It follows the repository's RepoDone, which
-	// carries no Err where it was.
+	// its address on GitHub. Like RepoPushed, it comes at the moment it
+	// happened, before the repository's RepoDone.
 	Released Kind = "released"
 )
 
